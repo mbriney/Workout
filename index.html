@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#24103f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Rotation">
+<title>Morning Rotation</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#F9F72E"/><path d="M5 24 L12 15 L16 19 L24 8 L27 12" fill="none" stroke="#24103f" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <div>
+      <div class="name">Morning Rotation</div>
+      <div class="date" id="today-date"></div>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section id="view-today" class="view">
+    <div class="week" id="week"></div>
+    <p class="weeknote" id="weeknote"></p>
+
+    <div class="focusrow" id="focusrow" role="group" aria-label="Choose a focus"></div>
+
+    <article class="hero" id="hero"></article>
+
+    <aside class="tip">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="12" height="14" rx="3.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 5 L9.6 2 h4.8 L15 5 M9 19 l.6 3 h4.8 l.6-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+      <p><b>Apple Watch:</b> start the first workout type shown before you step on. When you change machines, swipe right on the watch and tap <b>New</b> to switch types without ending the session.</p>
+    </aside>
+  </section>
+
+  <section id="view-library" class="view" hidden>
+    <h1>All workouts</h1>
+    <p class="muted">Tap one to make it today’s workout.</p>
+    <div id="library"></div>
+  </section>
+
+  <section id="view-history" class="view" hidden>
+    <h1>History</h1>
+    <div class="stats" id="stats"></div>
+    <div class="bars" id="bars"></div>
+    <ul class="log" id="log"></ul>
+  </section>
+
+  <section id="view-settings" class="view" hidden>
+    <h1>Settings</h1>
+    <h2>Weekly goal</h2>
+    <div class="seg" id="goal" role="group" aria-label="Weekly goal">
+      <button data-goal="4">4 days</button><button data-goal="5">5 days</button>
+    </div>
+    <h2>Equipment at your club</h2>
+    <p class="muted">Clubs vary. Switch off anything yours doesn’t have and workouts that need it won’t be suggested.</p>
+    <div id="equip"></div>
+    <h2>Good habits</h2>
+    <ul class="habits">
+      <li>Every session starts with a few easy minutes. Don’t skip them.</li>
+      <li>Breathe out as you push or pull; don’t hold your breath on a heavy rep.</li>
+      <li>Pick a strength weight you could lift two more times than the plan asks. When the last set feels easy, go up one plate next time.</li>
+      <li>Sharp pain, chest discomfort or dizziness means stop.</li>
+    </ul>
+    <h2>Data</h2>
+    <p class="muted">History and weights are saved on this phone only.</p>
+    <button class="btn ghost" id="reset">Clear history and weights</button>
+    <p class="fine">Personal project. Not affiliated with Planet Fitness or Matrix Fitness.</p>
+  </section>
+</main>
+
+<nav class="tabs" id="tabs">
+  <button data-view="today" aria-current="page">
+    <svg viewBox="0 0 24 24"><path d="M4 18 L10 10 L14 14 L20 5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>Today</button>
+  <button data-view="library">
+    <svg viewBox="0 0 24 24"><path d="M5 6h14M5 12h14M5 18h9" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>Workouts</button>
+  <button data-view="history">
+    <svg viewBox="0 0 24 24"><path d="M5 20V12M10 20V6M15 20v-9M20 20v-5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>History</button>
+  <button data-view="settings">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>Settings</button>
+</nav>
+
+<div class="player" id="player" hidden>
+  <div class="p-top">
+    <button class="icon" id="p-close" aria-label="End workout">
+      <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>
+    </button>
+    <div class="p-title"><div id="p-name"></div><div class="p-sub" id="p-step"></div></div>
+    <div class="p-elapsed" id="p-elapsed">0:00</div>
+  </div>
+  <div class="p-progress"><i id="p-bar"></i></div>
+  <div class="p-body" id="p-body"></div>
+</div>
+
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

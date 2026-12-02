@@ -1,0 +1,405 @@
+{
+  // ---------- storage ----------
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem('mr.' + k); return v ? JSON.parse(v) : d; } catch { return d; } },
+    set(k, v) { try { localStorage.setItem('mr.' + k, JSON.stringify(v)); } catch {} },
+  };
+  let history = store.get('history', []);
+  let settings = Object.assign({ goal: 4, off: [] }, store.get('settings', {}));
+  let weights = store.get('weights', {});
+  let pick = store.get('pick', null); // { date, wid }
+
+  const $ = (s) => document.querySelector(s);
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const WATCH = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="12" height="14" rx="3.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 5 L9.6 2 h4.8 L15 5 M9 19 l.6 3 h4.8 l.6-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>';
+
+  // ---------- dates ----------
+  const dayKey = (d) => { const x = new Date(d); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
+  const todayKey = () => dayKey(new Date());
+  const weekStart = (d = new Date()) => { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
+  const fmt = (s) => { s = Math.max(0, Math.round(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+
+  // ---------- workout helpers ----------
+  const byId = (id) => WORKOUTS.find((w) => w.id === id);
+  const blockSecs = (b) => b.type === 'timed'
+    ? b.segments.reduce((a, s) => a + s[0], 0)
+    : b.items.reduce((a, it) => a + it.s * (45 + b.rest), 0);
+  const mins = (w) => Math.round(w.blocks.reduce((a, b) => a + blockSecs(b), 0) / 60);
+  const available = (w) => w.blocks.every((b) => !b.eq || !settings.off.includes(b.eq));
+  const blockSummary = (b) => {
+    if (b.type === 'sets') return b.items.map((i) => i.n.replace(/^[A-C]\d · /, '')).join(' · ');
+    const labels = [...new Set(b.segments.map((s) => s[1].replace(/ \d+ of \d+$/, '')))];
+    if (b.segments.length === 1) return b.segments[0][2];
+    if (b.segments.length > 4) return `${labels.join(' / ')} · ${b.segments.length} segments`;
+    return b.segments.map((s) => `${fmt(s[0]).replace(/:00$/, '')} min ${s[1].toLowerCase()}`).join(', ');
+  };
+  const thisWeek = () => { const ws = weekStart().getTime(); return history.filter((h) => new Date(h.date).getTime() >= ws); };
+  const lastDone = (id) => { const h = history.filter((x) => x.wid === id).map((x) => x.date).sort().pop(); return h ? new Date(h).getTime() : 0; };
+
+  function plannedFocus() {
+    const n = thisWeek().filter((h) => dayKey(h.date) !== todayKey()).length;
+    let f = WEEK_PLAN[Math.min(n, WEEK_PLAN.length - 1)];
+    const last = history[history.length - 1];
+    const yesterday = dayKey(Date.now() - 864e5);
+    if (last && dayKey(last.date) === yesterday && f === 'hiit' && last.focus === 'hiit') f = 'cardio';
+    if (f === 'recovery' && n < settings.goal - 1) f = 'mixed';
+    return f;
+  }
+
+  function candidates(focus) {
+    const lastStrength = [...history].reverse().map((h) => byId(h.wid)).find((w) => w && w.part);
+    let list = WORKOUTS.filter((w) => w.focus === focus && available(w));
+    if (!list.length) list = WORKOUTS.filter(available);
+    return list
+      .map((w, i) => ({ w, i, t: lastDone(w.id), same: lastStrength && w.part && w.part === lastStrength.part ? 1 : 0 }))
+      .sort((a, b) => a.same - b.same || a.t - b.t || a.i - b.i)
+      .map((x) => x.w);
+  }
+
+  let focus = null;
+  let swap = 0;
+  function currentWorkout() {
+    if (pick && pick.date === todayKey() && byId(pick.wid) && !focus) return byId(pick.wid);
+    const list = candidates(focus || plannedFocus());
+    return list[swap % list.length];
+  }
+
+  // ---------- today view ----------
+  function renderWeek() {
+    const ws = weekStart();
+    const done = new Set(thisWeek().map((h) => dayKey(h.date)));
+    const names = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+    $('#week').innerHTML = names.map((n, i) => {
+      const d = new Date(ws); d.setDate(ws.getDate() + i);
+      const k = dayKey(d);
+      return `<div class="day ${done.has(k) ? 'done' : ''} ${k === todayKey() ? 'today' : ''}">${n}<i>${d.getDate()}</i></div>`;
+    }).join('');
+    const tw = thisWeek();
+    const strength = tw.filter((h) => h.focus === 'strength' || (byId(h.wid) || {}).part).length;
+    const left = Math.max(0, settings.goal - tw.length);
+    $('#weeknote').innerHTML = `<b>${tw.length} of ${settings.goal}</b> this week · ${strength} with strength work` +
+      (left ? ` · ${left} to go` : ' · goal hit');
+    $('#today-date').textContent = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+  }
+
+  function renderFocus() {
+    const planned = plannedFocus();
+    const active = focus || (pick && pick.date === todayKey() && byId(pick.wid) ? byId(pick.wid).focus : planned);
+    $('#focusrow').innerHTML = Object.entries(FOCUS).map(([k, v]) =>
+      `<button class="chip" data-focus="${k}" aria-pressed="${k === active}">${v}${k === planned ? '<small>up next</small>' : ''}</button>`).join('');
+  }
+
+  function renderHero() {
+    const w = currentWorkout();
+    const doneToday = history.filter((h) => dayKey(h.date) === todayKey());
+    $('#hero').innerHTML = `
+      ${doneToday.length ? `<span class="donebadge">Done today: ${esc(doneToday.map((h) => h.name).join(', '))}</span>` : ''}
+      <div class="kicker">${esc(FOCUS[w.focus])}</div>
+      <h3>${esc(w.name)}</h3>
+      <div class="meta"><span><b>${mins(w)}</b> min</span><span><b>${w.blocks.length}</b> blocks</span></div>
+      <p class="blurb">${esc(w.blurb)}</p>
+      <ol class="blocks">${w.blocks.map((b) => `
+        <li class="blk"><span class="m">${esc(b.machine)}</span><span class="t">${Math.round(blockSecs(b) / 60)} min</span>
+        <span class="d">${esc(blockSummary(b))}</span>
+        <span class="watch">${WATCH}Watch: ${esc(b.watch)}</span></li>`).join('')}
+      </ol>
+      <div class="actions">
+        <button class="btn go" id="start">Start workout</button>
+        <button class="btn ghost" id="swap">Another</button>
+      </div>`;
+    $('#start').onclick = () => startPlayer(w);
+    $('#swap').onclick = () => { if (!focus) focus = w.focus; swap++; pick = null; store.set('pick', null); renderToday(); };
+  }
+
+  function renderToday() { renderWeek(); renderFocus(); renderHero(); }
+
+  $('#focusrow').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-focus]'); if (!b) return;
+    focus = b.dataset.focus; swap = 0; pick = null; store.set('pick', null); renderToday();
+  });
+
+  // ---------- library ----------
+  function renderLibrary() {
+    $('#library').innerHTML = Object.entries(FOCUS).map(([k, v]) => {
+      const ws = WORKOUTS.filter((w) => w.focus === k);
+      return `<div class="group"><h2>${v}<span>${ws.length}</span></h2>${ws.map((w) => `
+        <button class="card ${available(w) ? '' : 'off'}" data-w="${w.id}">
+          <span class="n">${esc(w.name)}</span><span class="t">${mins(w)} min</span>
+          <span class="s">${esc(w.blocks.map((b) => b.machine).join(' → '))}${available(w) ? '' : ' · needs equipment you switched off'}</span>
+        </button>`).join('')}</div>`;
+    }).join('');
+  }
+  $('#library').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-w]'); if (!b) return;
+    pick = { date: todayKey(), wid: b.dataset.w }; store.set('pick', pick); focus = null; swap = 0;
+    show('today');
+  });
+
+  // ---------- history ----------
+  function renderHistory() {
+    const tw = thisWeek();
+    const total = history.reduce((a, h) => a + (h.mins || 0), 0);
+    let streak = 0;
+    for (let i = 0; ; i++) {
+      const ws = weekStart(); ws.setDate(ws.getDate() - 7 * i);
+      const we = new Date(ws); we.setDate(ws.getDate() + 7);
+      const n = history.filter((h) => { const t = new Date(h.date); return t >= ws && t < we; }).length;
+      if (n >= settings.goal) streak++; else if (i > 0) break;
+      if (i > 104) break;
+    }
+    $('#stats').innerHTML = `
+      <div class="stat"><b>${tw.length}</b><span>this week</span></div>
+      <div class="stat"><b>${streak}</b><span>goal weeks in a row</span></div>
+      ${total < 120 ? `<div class="stat"><b>${total}</b><span>minutes logged</span></div>` : `<div class="stat"><b>${Math.round(total / 60)}</b><span>hours logged</span></div>`}`;
+    const weeks = [];
+    for (let i = 7; i >= 0; i--) {
+      const ws = weekStart(); ws.setDate(ws.getDate() - 7 * i);
+      const we = new Date(ws); we.setDate(ws.getDate() + 7);
+      weeks.push({ label: `${ws.getMonth() + 1}/${ws.getDate()}`, n: history.filter((h) => { const t = new Date(h.date); return t >= ws && t < we; }).length });
+    }
+    const max = Math.max(settings.goal, ...weeks.map((w) => w.n));
+    $('#bars').innerHTML = weeks.map((w) => `<div class="bar ${w.n >= settings.goal ? 'hit' : ''}"><em>${w.n || ''}</em><i style="height:${(w.n / max) * 80}%"></i>${w.label}</div>`).join('');
+    const rows = [...history].reverse();
+    $('#log').innerHTML = rows.length ? rows.map((h) => `
+      <li><span class="n">${esc(h.name)}</span>
+      <span class="s">${new Date(h.date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })} · ${h.mins} min${h.feel ? ' · felt ' + esc(h.feel) : ''}</span>
+      <button data-del="${esc(h.id)}" aria-label="Delete">Delete</button></li>`).join('')
+      : '<li class="empty">Nothing logged yet. Finish a workout and tap Log it.</li>';
+  }
+  $('#log').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-del]'); if (!b) return;
+    history = history.filter((h) => h.id !== b.dataset.del); store.set('history', history); renderHistory();
+  });
+
+  // ---------- settings ----------
+  function renderSettings() {
+    document.querySelectorAll('#goal button').forEach((b) => b.setAttribute('aria-pressed', String(+b.dataset.goal === settings.goal)));
+    $('#equip').innerHTML = EQUIPMENT.map(([k, v]) => `
+      <label class="toggle"><span>${v}</span><input type="checkbox" data-eq="${k}" ${settings.off.includes(k) ? '' : 'checked'}></label>`).join('');
+  }
+  $('#goal').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-goal]'); if (!b) return;
+    settings.goal = +b.dataset.goal; store.set('settings', settings); renderSettings();
+  });
+  $('#equip').addEventListener('change', (e) => {
+    const k = e.target.dataset.eq; if (!k) return;
+    settings.off = e.target.checked ? settings.off.filter((x) => x !== k) : [...settings.off, k];
+    store.set('settings', settings);
+  });
+  $('#reset').addEventListener('click', () => {
+    if (!confirm('Clear all history and saved weights on this phone?')) return;
+    history = []; weights = {}; store.set('history', history); store.set('weights', weights);
+    renderHistory();
+  });
+
+  // ---------- tabs ----------
+  function show(view) {
+    document.querySelectorAll('.view').forEach((v) => { v.hidden = v.id !== 'view-' + view; });
+    document.querySelectorAll('#tabs button').forEach((b) => b.toggleAttribute('aria-current', b.dataset.view === view));
+    if (view === 'today') renderToday();
+    if (view === 'library') renderLibrary();
+    if (view === 'history') renderHistory();
+    if (view === 'settings') renderSettings();
+    if (location.hash.slice(1) !== view) history_replace(view);
+    window.scrollTo(0, 0);
+  }
+  const history_replace = (v) => { try { window.history.replaceState(null, '', '#' + v); } catch {} };
+  $('#tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-view]'); if (b) show(b.dataset.view); });
+
+  // ---------- sound + wake lock ----------
+  let audio = null, wake = null;
+  function beep(freq = 880, dur = 0.15, n = 1) {
+    if (!audio) return;
+    for (let i = 0; i < n; i++) {
+      const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + i * (dur + 0.08);
+      o.frequency.value = freq; o.connect(g); g.connect(audio.destination);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.3, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.start(t); o.stop(t + dur + 0.02);
+    }
+    try { navigator.vibrate && navigator.vibrate(200); } catch {}
+  }
+  async function lockScreen() { try { if ('wakeLock' in navigator) wake = await navigator.wakeLock.request('screen'); } catch {} }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && P) { lockScreen(); tick(); } });
+
+  // ---------- player ----------
+  let P = null, timer = null;
+
+  function startPlayer(w) {
+    try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch {}
+    lockScreen();
+    P = { w, bi: 0, si: 0, running: false, endsAt: 0, remain: 0, started: Date.now(), done: {}, rest: null, feel: null, finished: false };
+    $('#player').hidden = false;
+    document.body.style.overflow = 'hidden';
+    enterBlock(0);
+    clearInterval(timer); timer = setInterval(tick, 250);
+  }
+
+  function enterBlock(i) {
+    P.bi = i; P.si = 0; P.rest = null;
+    const b = P.w.blocks[i];
+    if (b && b.type === 'timed') { P.remain = b.segments[0][0]; P.running = false; }
+    beep(660, 0.12, 2);
+    renderPlayer();
+  }
+
+  function nextBlock() { if (P.bi + 1 < P.w.blocks.length) enterBlock(P.bi + 1); else finish(); }
+
+  function tick() {
+    if (!P || P.finished) return;
+    const now = Date.now();
+    $('#p-elapsed').textContent = fmt((now - P.started) / 1000);
+    const b = P.w.blocks[P.bi];
+    if (b.type === 'timed' && P.running) {
+      let left = (P.endsAt - now) / 1000;
+      while (left <= 0) {
+        if (P.si + 1 < b.segments.length) {
+          P.si++; P.endsAt += b.segments[P.si][0] * 1000; left = (P.endsAt - now) / 1000;
+          beep(990, 0.2, 2); renderPlayer(); return;
+        } else { P.running = false; beep(1200, 0.3, 3); nextBlock(); return; }
+      }
+      P.remain = left;
+      const sec = Math.ceil(left);
+      if (sec <= 3 && sec !== P.lastBeep) { P.lastBeep = sec; beep(700, 0.08); }
+      updateClock();
+    }
+    if (P.rest) {
+      const left = (P.rest.endsAt - now) / 1000;
+      const el = $('#rest-left');
+      if (left <= 0) { P.rest = null; beep(990, 0.2, 2); renderPlayer(); }
+      else if (el) el.textContent = fmt(left);
+    }
+    progress();
+  }
+
+  function progress() {
+    const total = P.w.blocks.reduce((a, b) => a + blockSecs(b), 0);
+    let done = P.w.blocks.slice(0, P.bi).reduce((a, b) => a + blockSecs(b), 0);
+    const b = P.w.blocks[P.bi];
+    if (b && b.type === 'timed') done += b.segments.slice(0, P.si).reduce((a, s) => a + s[0], 0) + (b.segments[P.si][0] - P.remain);
+    if (b && b.type === 'sets') { const all = b.items.reduce((a, it) => a + it.s, 0); const ticked = Object.keys(P.done).filter((k) => k.startsWith(P.bi + ':')).length; done += blockSecs(b) * ticked / all; }
+    $('#p-bar').style.width = Math.min(100, (done / total) * 100) + '%';
+  }
+
+  function updateClock() {
+    const b = P.w.blocks[P.bi]; const c = $('#clock'); if (!c) return;
+    c.textContent = fmt(Math.ceil(P.remain));
+    c.classList.toggle('last', P.remain <= 10);
+    const seg = b.segments[P.si][0];
+    $('#segbar').style.width = ((seg - P.remain) / seg) * 100 + '%';
+  }
+
+  function watchCall(b, prev) {
+    const changed = !prev || prev.watch !== b.watch;
+    return `<div class="watchcall">${WATCH}<span>${changed ? (prev ? 'Swipe right on your watch, tap New, choose' : 'Start on your watch:') : 'Watch: keep going on'} <b>${esc(b.watch)}</b></span></div>`;
+  }
+
+  function renderPlayer() {
+    const w = P.w, b = w.blocks[P.bi], prev = w.blocks[P.bi - 1];
+    $('#p-name').textContent = w.name;
+    $('#p-step').textContent = `Block ${P.bi + 1} of ${w.blocks.length} · ${b.machine}`;
+    if (b.type === 'timed') {
+      const s = b.segments[P.si], nx = b.segments[P.si + 1], nb = w.blocks[P.bi + 1];
+      const next = nx ? `Next: <b>${esc(nx[1])}</b> · ${fmt(nx[0])}` : nb ? `Then: <b>${esc(nb.machine)}</b>` : 'Last one';
+      $('#p-body').innerHTML = `
+        <div class="machine">${esc(b.machine)}${b.segments.length > 1 ? ` · ${P.si + 1}/${b.segments.length}` : ''}</div>
+        ${P.si === 0 ? watchCall(b, prev) : ''}
+        <div class="seglabel">${esc(s[1])}</div>
+        <p class="segcue">${esc(s[2])}</p>
+        <div class="clock" id="clock"></div>
+        <div class="segbar"><i id="segbar"></i></div>
+        <div class="nextup">${next}</div>
+        <div class="controls">
+          <button class="icon" id="p-back" aria-label="Previous segment"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          <button class="btn go" id="p-play">${P.running ? 'Pause' : (P.remain < s[0] ? 'Resume' : 'Go')}</button>
+          <button class="icon" id="p-skip" aria-label="Skip segment"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        </div>`;
+      updateClock();
+      $('#p-play').onclick = () => {
+        if (P.running) { P.running = false; P.remain = (P.endsAt - Date.now()) / 1000; }
+        else { P.running = true; P.endsAt = Date.now() + P.remain * 1000; P.lastBeep = null; }
+        renderPlayer();
+      };
+      $('#p-skip').onclick = () => {
+        if (P.si + 1 < b.segments.length) { P.si++; P.remain = b.segments[P.si][0]; if (P.running) P.endsAt = Date.now() + P.remain * 1000; renderPlayer(); }
+        else nextBlock();
+      };
+      $('#p-back').onclick = () => {
+        if (P.remain < s[0] - 3 || P.si === 0) P.remain = s[0];
+        else { P.si--; P.remain = b.segments[P.si][0]; }
+        if (P.running) P.endsAt = Date.now() + P.remain * 1000;
+        renderPlayer();
+      };
+    } else {
+      $('#p-body').innerHTML = `
+        <div class="machine">${esc(b.machine)} · rest ${b.rest}s between sets</div>
+        ${watchCall(b, prev)}
+        <ul class="exlist">${b.items.map((it, ii) => {
+          const sets = Array.from({ length: it.s }, (_, si) => P.done[`${P.bi}:${ii}:${si}`]);
+          return `<li class="ex ${sets.every(Boolean) ? 'complete' : ''}">
+            <div class="top2"><span class="n">${esc(it.n)}</span><span class="r">${it.s} × ${esc(it.r)}</span></div>
+            ${it.note ? `<div class="note">${esc(it.note)}</div>` : ''}
+            <div class="row">${sets.map((d, si) => `<button class="setb" data-set="${ii}:${si}" aria-pressed="${!!d}" aria-label="Set ${si + 1}">${si + 1}</button>`).join('')}
+              ${/plank|dead bug|push-up|carry|back extension/i.test(it.n) ? '' : `<label class="wt"><input inputmode="decimal" placeholder="Weight" data-wt="${esc(it.n)}" value="${esc(weights[it.n] || '')}" aria-label="Weight for ${esc(it.n)}"></label>`}
+            </div></li>`;
+        }).join('')}</ul>
+        ${P.rest ? `<div class="rest"><span>Rest</span><b id="rest-left">${fmt((P.rest.endsAt - Date.now()) / 1000)}</b><button id="rest-skip">Skip</button></div>` : ''}
+        <div class="blockfoot"><button class="btn go" id="p-nextblock" style="width:100%">${P.bi + 1 < w.blocks.length ? 'Next: ' + esc(w.blocks[P.bi + 1].machine) : 'Finish workout'}</button></div>`;
+      $('#p-body').querySelectorAll('[data-set]').forEach((el) => el.onclick = () => {
+        const key = `${P.bi}:${el.dataset.set}`;
+        if (P.done[key]) delete P.done[key];
+        else { P.done[key] = true; P.rest = { endsAt: Date.now() + b.rest * 1000 }; }
+        renderPlayer();
+      });
+      $('#p-body').querySelectorAll('[data-wt]').forEach((el) => el.onchange = () => {
+        weights[el.dataset.wt] = el.value.trim(); store.set('weights', weights);
+      });
+      const rs = $('#rest-skip'); if (rs) rs.onclick = () => { P.rest = null; renderPlayer(); };
+      $('#p-nextblock').onclick = nextBlock;
+    }
+    progress();
+  }
+
+  function finish() {
+    P.finished = true; P.running = false;
+    const m = Math.max(1, Math.round((Date.now() - P.started) / 60000));
+    $('#p-bar').style.width = '100%';
+    $('#p-step').textContent = 'Complete';
+    $('#p-body').innerHTML = `
+      <div class="finish">
+        <h3>Nice work.</h3>
+        <div class="big">${m} min</div>
+        <p class="muted">${esc(P.w.name)} · end the workout on your watch too.</p>
+        <p>How did it feel?</p>
+        <div class="feel" id="feel">${['Easy', 'Just right', 'Tough'].map((f) => `<button data-feel="${f}" aria-pressed="false">${f}</button>`).join('')}</div>
+        <button class="btn go" id="log-it" style="width:100%">Log it</button>
+        <button class="btn ghost" id="discard" style="width:100%;margin-top:10px">Don’t log</button>
+      </div>`;
+    $('#feel').onclick = (e) => { const b = e.target.closest('[data-feel]'); if (!b) return; P.feel = b.dataset.feel.toLowerCase(); $('#feel').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); };
+    $('#log-it').onclick = () => {
+      history.push({ id: String(Date.now()), wid: P.w.id, name: P.w.name, focus: P.w.focus, date: new Date().toISOString(), mins: m, feel: P.feel });
+      store.set('history', history); closePlayer();
+    };
+    $('#discard').onclick = closePlayer;
+  }
+
+  function closePlayer() {
+    clearInterval(timer); P = null;
+    try { wake && wake.release(); } catch {} wake = null;
+    $('#player').hidden = true; document.body.style.overflow = '';
+    pick = null; store.set('pick', null); focus = null; swap = 0;
+    show('today');
+  }
+
+  $('#p-close').onclick = () => {
+    if (!P) return;
+    if (P.finished) return closePlayer();
+    const elapsed = (Date.now() - P.started) / 60000;
+    if (elapsed < 1 || confirm('End this workout? You can log what you did.')) finish();
+  };
+
+  // ---------- boot ----------
+  const start = location.hash.slice(1);
+  show(['today', 'library', 'history', 'settings'].includes(start) ? start : 'today');
+  window.addEventListener('hashchange', () => { const v = location.hash.slice(1); if (['today', 'library', 'history', 'settings'].includes(v)) show(v); });
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+}
