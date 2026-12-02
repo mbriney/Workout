@@ -38,18 +38,23 @@
 
     <article class="hero" id="hero"></article>
 
+    <article class="homecard" id="homecard"></article>
+
     <aside class="tip">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 8.5l6 3.5-6 3.5z" fill="currentColor"/></svg>
       <p><b>New to a move?</b> Tap any exercise or machine name for a video demo and step-by-step help.</p></aside>
     <aside class="tip">
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="12" height="14" rx="3.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 5 L9.6 2 h4.8 L15 5 M9 19 l.6 3 h4.8 l.6-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
-      <p><b>Apple Watch:</b> start the first workout type shown before you step on. When you change machines, swipe right on the watch and tap <b>New</b> to switch types without ending the session.</p>
+      <p><b>Apple Watch:</b> start the workout type shown before you step on. When you change machines, swipe right on the watch and tap <b>New</b> to switch types without ending the session.</p>
     </aside>
   </section>
 
   <section id="view-library" class="view" hidden>
     <h1>All workouts</h1>
-    <p class="muted">Tap one to make it today’s workout.</p>
+    <div class="seg" id="libseg" role="group" aria-label="Where">
+      <button data-where="gym">Gym mornings</button><button data-where="home">Home bonus</button>
+    </div>
+    <p class="muted" id="libnote" style="margin-top:12px"></p>
     <div id="library"></div>
     <h1 class="gtitle">How-to guide</h1>
     <p class="muted">Every machine and move in the app, with a demo video and form tips.</p>

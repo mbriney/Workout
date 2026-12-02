@@ -1,11 +1,12 @@
 # Morning Rotation
 
-A phone web app that suggests a varied morning workout 4–5 days a week, built around the Matrix cardio and strength equipment at Planet Fitness.
+A phone web app that suggests a varied morning workout 4–5 days a week on the Matrix cardio and strength equipment at Planet Fitness, plus an optional bonus session for later at home (mat, bodyweight, or 5/10/20 lb dumbbells).
 
 **Live:** https://workout.mattbriney.com — on iPhone, open in Safari, tap Share → Add to Home Screen.
 
 ## What it does
 - **Today:** picks the next workout from a weekly rhythm (cardio + strength → strength → intervals → strength → endurance → recovery), avoiding the one you did most recently and alternating upper/lower strength days. Tap a focus chip or **Another** to change it.
+- **Bonus at home:** a short mat, bodyweight or dumbbell session picked to complement the morning (legs after an upper-body gym day, stretching after intervals). Logged separately from the gym goal.
 - **Player:** big countdown for each machine segment (incline, speed, rower level, stroke rate), with beeps between segments; set checklists with a rest timer and remembered weights for strength blocks. Keeps the screen awake.
 - **Apple Watch cues:** each block names the Watch workout type to start (Indoor Walk, Rower, Traditional Strength Training…), and tells you when to switch.
 - **Plays nice with your podcast:** demo videos are always silent and can't be unmuted in the app; timer beeps use the "ambient" audio mode so they mix with whatever you're listening to (or stay off and flash the screen on phones that can't mix).

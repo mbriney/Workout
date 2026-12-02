@@ -20,12 +20,14 @@
   const fmt = (s) => { s = Math.max(0, Math.round(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
   // ---------- workout helpers ----------
-  const byId = (id) => WORKOUTS.find((w) => w.id === id);
+  const byId = (id) => WORKOUTS.find((w) => w.id === id) || HOME_WORKOUTS.find((w) => w.id === id);
+  const isHome = (h) => h.where === 'home';
+  const gymLog = () => history.filter((h) => !isHome(h));
   const blockSecs = (b) => b.type === 'timed'
     ? b.segments.reduce((a, s) => a + s[0], 0)
     : b.items.reduce((a, it) => a + it.s * (45 + b.rest), 0);
   const mins = (w) => Math.round(w.blocks.reduce((a, b) => a + blockSecs(b), 0) / 60);
-  const available = (w) => w.blocks.every((b) => !b.eq || !settings.off.includes(b.eq));
+  const available = (w) => w.home || w.blocks.every((b) => !b.eq || !settings.off.includes(b.eq));
   const blockSummary = (b) => {
     if (b.type === 'sets') return b.items.map((i) => i.n.replace(/^[A-C]\d · /, '')).join(' · ');
     const labels = [...new Set(b.segments.map((s) => s[1].replace(/ \d+ of \d+$/, '')))];
@@ -39,13 +41,15 @@
   const nameBtn = (name, cls) => guideKey(name)
     ? `<button class="gl ${cls}" data-guide="${guideKey(name)}">${esc(name.replace(/^[A-C]\d · /, ''))}${PLAY}</button>`
     : `<span class="${cls}">${esc(name)}</span>`;
-  const thisWeek = () => { const ws = weekStart().getTime(); return history.filter((h) => new Date(h.date).getTime() >= ws); };
+  const inWeek = (list) => { const ws = weekStart().getTime(); return list.filter((h) => new Date(h.date).getTime() >= ws); };
+  const thisWeek = () => inWeek(gymLog());
+  const thisWeekHome = () => inWeek(history.filter(isHome));
   const lastDone = (id) => { const h = history.filter((x) => x.wid === id).map((x) => x.date).sort().pop(); return h ? new Date(h).getTime() : 0; };
 
   function plannedFocus() {
     const n = thisWeek().filter((h) => dayKey(h.date) !== todayKey()).length;
     let f = WEEK_PLAN[Math.min(n, WEEK_PLAN.length - 1)];
-    const last = history[history.length - 1];
+    const last = gymLog()[gymLog().length - 1];
     const yesterday = dayKey(Date.now() - 864e5);
     if (last && dayKey(last.date) === yesterday && f === 'hiit' && last.focus === 'hiit') f = 'cardio';
     if (f === 'recovery' && n < settings.goal - 1) f = 'mixed';
@@ -53,7 +57,7 @@
   }
 
   function candidates(focus) {
-    const lastStrength = [...history].reverse().map((h) => byId(h.wid)).find((w) => w && w.part);
+    const lastStrength = [...gymLog()].reverse().map((h) => byId(h.wid)).find((w) => w && w.part);
     let list = WORKOUTS.filter((w) => w.focus === focus && available(w));
     if (!list.length) list = WORKOUTS.filter(available);
     return list
@@ -74,17 +78,19 @@
   function renderWeek() {
     const ws = weekStart();
     const done = new Set(thisWeek().map((h) => dayKey(h.date)));
+    const homeDone = new Set(thisWeekHome().map((h) => dayKey(h.date)));
     const names = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
     $('#week').innerHTML = names.map((n, i) => {
       const d = new Date(ws); d.setDate(ws.getDate() + i);
       const k = dayKey(d);
-      return `<div class="day ${done.has(k) ? 'done' : ''} ${k === todayKey() ? 'today' : ''}">${n}<i>${d.getDate()}</i></div>`;
+      return `<div class="day ${done.has(k) ? 'done' : ''} ${k === todayKey() ? 'today' : ''} ${homeDone.has(k) ? 'home' : ''}">${n}<i>${d.getDate()}</i></div>`;
     }).join('');
     const tw = thisWeek();
     const strength = tw.filter((h) => h.focus === 'strength' || (byId(h.wid) || {}).part).length;
     const left = Math.max(0, settings.goal - tw.length);
-    $('#weeknote').innerHTML = `<b>${tw.length} of ${settings.goal}</b> this week · ${strength} with strength work` +
-      (left ? ` · ${left} to go` : ' · goal hit');
+    const hw = thisWeekHome().length;
+    $('#weeknote').innerHTML = `<b>${tw.length} of ${settings.goal}</b> gym mornings · ${strength} with strength` +
+      (left ? ` · ${left} to go` : ' · goal hit') + (hw ? ` · <span class="hometag">${hw} home bonus</span>` : '');
     $('#today-date').textContent = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
   }
 
@@ -97,7 +103,7 @@
 
   function renderHero() {
     const w = currentWorkout();
-    const doneToday = history.filter((h) => dayKey(h.date) === todayKey());
+    const doneToday = gymLog().filter((h) => dayKey(h.date) === todayKey());
     $('#hero').innerHTML = `
       ${doneToday.length ? `<span class="donebadge">Done today: ${esc(doneToday.map((h) => h.name).join(', '))}</span>` : ''}
       <div class="kicker">${esc(FOCUS[w.focus])}</div>
@@ -117,7 +123,35 @@
     $('#swap').onclick = () => { if (!focus) focus = w.focus; swap++; pick = null; store.set('pick', null); renderToday(); };
   }
 
-  function renderToday() { renderWeek(); renderFocus(); renderHero(); }
+  // ---------- home bonus ----------
+  let homeSwap = 0;
+  let homePick = store.get('homePick', null);
+  function homeSuggestion() {
+    if (homePick && homePick.date === todayKey() && byId(homePick.wid)) return byId(homePick.wid);
+    const gymToday = gymLog().filter((h) => dayKey(h.date) === todayKey()).map((h) => byId(h.wid)).pop() || currentWorkout();
+    const key = gymToday ? (gymToday.part && gymToday.focus === 'strength' ? gymToday.part : gymToday.focus) : 'none';
+    const want = HOME_PAIR[key] || 'full';
+    const lastH = (id) => { const d = history.filter((h) => h.wid === id).map((h) => h.date).sort().pop(); return d ? new Date(d).getTime() : 0; };
+    const order = [...HOME_WORKOUTS].sort((a, b) => (a.focus === want ? 0 : 1) - (b.focus === want ? 0 : 1) || lastH(a.id) - lastH(b.id));
+    return order[homeSwap % order.length];
+  }
+  const kitLabel = (w) => w.weights && w.weights.length ? `Dumbbells: ${w.weights.join(' / ')} lb` : 'No weights needed';
+  function renderHome() {
+    const w = homeSuggestion();
+    const done = history.filter((h) => isHome(h) && dayKey(h.date) === todayKey());
+    const moves = w.blocks.flatMap(movesFor);
+    $('#homecard').innerHTML = `
+      <div class="hc-top"><span class="hc-label">Bonus · later at home</span>${done.length ? '<span class="hc-done">Done today</span>' : ''}</div>
+      <h3>${esc(w.name)}</h3>
+      <div class="meta"><span><b>${mins(w)}</b> min</span><span>${esc(HOME_FOCUS[w.focus])}</span><span>${kitLabel(w)}</span></div>
+      <p class="blurb">${esc(w.blurb)}</p>
+      <span class="chips">${moves.map((n) => nameBtn(n, 'mv')).join('')}</span>
+      <div class="actions"><button class="btn home" id="hstart">Start bonus</button><button class="btn ghost" id="hswap">Another</button></div>`;
+    $('#hstart').onclick = () => startPlayer(w);
+    $('#hswap').onclick = () => { homeSwap++; homePick = null; store.set('homePick', null); renderHome(); };
+  }
+
+  function renderToday() { renderWeek(); renderFocus(); renderHero(); renderHome(); }
 
   $('#focusrow').addEventListener('click', (e) => {
     const b = e.target.closest('[data-focus]'); if (!b) return;
@@ -125,13 +159,19 @@
   });
 
   // ---------- library ----------
+  let libWhere = 'gym';
   function renderLibrary() {
-    $('#library').innerHTML = Object.entries(FOCUS).map(([k, v]) => {
-      const ws = WORKOUTS.filter((w) => w.focus === k);
+    document.querySelectorAll('#libseg button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.where === libWhere)));
+    $('#libnote').textContent = libWhere === 'gym' ? 'Morning workouts on Planet Fitness equipment. Tap one to make it today’s workout.' : 'Bonus sessions with a mat and your 5, 10 and 20 lb dumbbells. Tap one to make it today’s bonus.';
+    const cats = libWhere === 'gym' ? FOCUS : HOME_FOCUS;
+    const pool = libWhere === 'gym' ? WORKOUTS : HOME_WORKOUTS;
+    $('#library').innerHTML = Object.entries(cats).map(([k, v]) => {
+      const ws = pool.filter((w) => w.focus === k);
+      if (!ws.length) return '';
       return `<div class="group"><h2>${v}<span>${ws.length}</span></h2>${ws.map((w) => `
         <button class="card ${available(w) ? '' : 'off'}" data-w="${w.id}">
           <span class="n">${esc(w.name)}</span><span class="t">${mins(w)} min</span>
-          <span class="s">${esc(w.blocks.map((b) => b.machine).join(' → '))}${available(w) ? '' : ' · needs equipment you switched off'}</span>
+          <span class="s">${esc(w.home ? kitLabel(w) + ' · ' + HOME_FOCUS[w.focus] : w.blocks.map((b) => b.machine).join(' → '))}${available(w) ? '' : ' · needs equipment you switched off'}</span>
         </button>`).join('')}</div>`;
     }).join('');
   }
@@ -141,9 +181,11 @@
     $('#guidelist').innerHTML = Object.entries(groups).map(([grp, list]) => `<div class="group"><h2>${esc(grp)}<span>${list.length}</span></h2>${list.map(([k, g]) => `
       <button class="card" data-guide="${k}"><span class="n">${esc(g.t)}</span><span class="t">${g.v ? PLAY : ''}</span><span class="s">${esc(g.works)}</span></button>`).join('')}</div>`).join('');
   }
+  $('#libseg').addEventListener('click', (e) => { const b = e.target.closest('[data-where]'); if (!b) return; libWhere = b.dataset.where; renderLibrary(); });
   $('#library').addEventListener('click', (e) => {
     const b = e.target.closest('[data-w]'); if (!b) return;
-    pick = { date: todayKey(), wid: b.dataset.w }; store.set('pick', pick); focus = null; swap = 0;
+    if (byId(b.dataset.w).home) { homePick = { date: todayKey(), wid: b.dataset.w }; store.set('homePick', homePick); }
+    else { pick = { date: todayKey(), wid: b.dataset.w }; store.set('pick', pick); focus = null; swap = 0; }
     show('today');
   });
 
@@ -155,25 +197,25 @@
     for (let i = 0; ; i++) {
       const ws = weekStart(); ws.setDate(ws.getDate() - 7 * i);
       const we = new Date(ws); we.setDate(ws.getDate() + 7);
-      const n = history.filter((h) => { const t = new Date(h.date); return t >= ws && t < we; }).length;
+      const n = gymLog().filter((h) => { const t = new Date(h.date); return t >= ws && t < we; }).length;
       if (n >= settings.goal) streak++; else if (i > 0) break;
       if (i > 104) break;
     }
     $('#stats').innerHTML = `
-      <div class="stat"><b>${tw.length}</b><span>this week</span></div>
+      <div class="stat"><b>${tw.length}<small>+${thisWeekHome().length}</small></b><span>gym + home this week</span></div>
       <div class="stat"><b>${streak}</b><span>goal weeks in a row</span></div>
       ${total < 120 ? `<div class="stat"><b>${total}</b><span>minutes logged</span></div>` : `<div class="stat"><b>${Math.round(total / 60)}</b><span>hours logged</span></div>`}`;
     const weeks = [];
     for (let i = 7; i >= 0; i--) {
       const ws = weekStart(); ws.setDate(ws.getDate() - 7 * i);
       const we = new Date(ws); we.setDate(ws.getDate() + 7);
-      weeks.push({ label: `${ws.getMonth() + 1}/${ws.getDate()}`, n: history.filter((h) => { const t = new Date(h.date); return t >= ws && t < we; }).length });
+      weeks.push({ label: `${ws.getMonth() + 1}/${ws.getDate()}`, n: gymLog().filter((h) => { const t = new Date(h.date); return t >= ws && t < we; }).length });
     }
     const max = Math.max(settings.goal, ...weeks.map((w) => w.n));
     $('#bars').innerHTML = weeks.map((w) => `<div class="bar ${w.n >= settings.goal ? 'hit' : ''}"><em>${w.n || ''}</em><i style="height:${(w.n / max) * 80}%"></i>${w.label}</div>`).join('');
     const rows = [...history].reverse();
     $('#log').innerHTML = rows.length ? rows.map((h) => `
-      <li><span class="n">${esc(h.name)}</span>
+      <li><span class="n">${esc(h.name)}${isHome(h) ? ' <span class="hometag">Home</span>' : ''}</span>
       <span class="s">${new Date(h.date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })} · ${h.mins} min${h.feel ? ' · felt ' + esc(h.feel) : ''}</span>
       <button data-del="${esc(h.id)}" aria-label="Delete">Delete</button></li>`).join('')
       : '<li class="empty">Nothing logged yet. Finish a workout and tap Log it.</li>';
@@ -234,7 +276,8 @@
   function openHelp() {
     openSheet('Help', 'How Morning Rotation works', `
       <ol class="howlist">
-        <li><b>Today</b> suggests a workout. Over a week it rotates cardio + strength, strength, intervals, strength and endurance, so you get two strength days without planning it. Tap a focus chip or <b>Another</b> to change it.</li>
+        <li><b>Today</b> suggests a gym workout for the morning, using only Planet Fitness equipment. Over a week it rotates cardio + strength, strength, intervals, strength and endurance, so you get two strength days without planning it. Tap a focus chip or <b>Another</b> to change it.</li>
+        <li><b>Bonus · later at home</b> is optional: a short mat, bodyweight or 5/10/20 lb dumbbell session picked to complement the morning (legs at home after an upper-body gym day, stretching after intervals). It counts separately from your gym goal.</li>
         <li><b>Tap any machine or exercise name</b> (the ones with a play icon) for a demo video, setup and form tips. It works mid-workout too.</li>
         <li><b>Start on your Apple Watch</b> with the workout type shown (Indoor Walk, Rower, Traditional Strength Training…). When the app says switch, swipe right on the watch, tap <b>New</b>, pick the next type.</li>
         <li><b>Start workout</b> runs a timer for each machine and beeps at every change. Strength blocks are a checklist: tap a set number when you finish it and a rest timer starts. Type the weight you used and it’s remembered next time.</li>
@@ -412,9 +455,10 @@
           const sets = Array.from({ length: it.s }, (_, si) => P.done[`${P.bi}:${ii}:${si}`]);
           return `<li class="ex ${sets.every(Boolean) ? 'complete' : ''}">
             <div class="top2">${guideKey(it.n) ? `<button class="n gl" data-guide="${guideKey(it.n)}">${esc(it.n)}${PLAY}</button>` : `<span class="n">${esc(it.n)}</span>`}<span class="r">${it.s} × ${esc(it.r)}</span></div>
+            ${it.w ? `<div class="wtag">Grab: ${esc(it.w)}</div>` : ''}
             ${it.note ? `<div class="note">${esc(it.note)}</div>` : ''}
             <div class="row">${sets.map((d, si) => `<button class="setb" data-set="${ii}:${si}" aria-pressed="${!!d}" aria-label="Set ${si + 1}">${si + 1}</button>`).join('')}
-              ${/plank|dead bug|push-up|carry|back extension/i.test(it.n) ? '' : `<label class="wt"><input inputmode="decimal" placeholder="Weight" data-wt="${esc(it.n)}" value="${esc(weights[it.n] || '')}" aria-label="Weight for ${esc(it.n)}"></label>`}
+              ${P.w.home && !it.w || /plank|dead bug|push-up|carry|back extension|bird dog|wall sit|thoracic/i.test(it.n) ? '' : `<label class="wt"><input inputmode="decimal" placeholder="Weight" data-wt="${esc(it.n)}" value="${esc(weights[it.n] || '')}" aria-label="Weight for ${esc(it.n)}"></label>`}
             </div></li>`;
         }).join('')}</ul>
         ${P.rest ? `<div class="rest"><span>Rest</span><b id="rest-left">${fmt((P.rest.endsAt - Date.now()) / 1000)}</b><button id="rest-skip">Skip</button></div>` : ''}
@@ -451,7 +495,7 @@
       </div>`;
     $('#feel').onclick = (e) => { const b = e.target.closest('[data-feel]'); if (!b) return; P.feel = b.dataset.feel.toLowerCase(); $('#feel').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); };
     $('#log-it').onclick = () => {
-      history.push({ id: String(Date.now()), wid: P.w.id, name: P.w.name, focus: P.w.focus, date: new Date().toISOString(), mins: m, feel: P.feel });
+      history.push({ id: String(Date.now()), wid: P.w.id, name: P.w.name, focus: P.w.focus, where: P.w.home ? 'home' : 'gym', date: new Date().toISOString(), mins: m, feel: P.feel });
       store.set('history', history); closePlayer();
     };
     $('#discard').onclick = closePlayer;
