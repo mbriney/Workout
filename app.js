@@ -33,6 +33,12 @@
     if (b.segments.length > 4) return `${labels.join(' / ')} · ${b.segments.length} segments`;
     return b.segments.map((s) => `${fmt(s[0]).replace(/:00$/, '')} min ${s[1].toLowerCase()}`).join(', ');
   };
+  const movesFor = (b) => b.type === 'sets' ? b.items.map((i) => i.n)
+    : [...new Set(b.segments.map((s) => s[1]))].filter((n) => guideKey(n));
+  const PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="currentColor" opacity=".18"/><path d="M10 8l6 4-6 4z" fill="currentColor"/></svg>';
+  const nameBtn = (name, cls) => guideKey(name)
+    ? `<button class="gl ${cls}" data-guide="${guideKey(name)}">${esc(name.replace(/^[A-C]\d · /, ''))}${PLAY}</button>`
+    : `<span class="${cls}">${esc(name)}</span>`;
   const thisWeek = () => { const ws = weekStart().getTime(); return history.filter((h) => new Date(h.date).getTime() >= ws); };
   const lastDone = (id) => { const h = history.filter((x) => x.wid === id).map((x) => x.date).sort().pop(); return h ? new Date(h).getTime() : 0; };
 
@@ -99,8 +105,8 @@
       <div class="meta"><span><b>${mins(w)}</b> min</span><span><b>${w.blocks.length}</b> blocks</span></div>
       <p class="blurb">${esc(w.blurb)}</p>
       <ol class="blocks">${w.blocks.map((b) => `
-        <li class="blk"><span class="m">${esc(b.machine)}</span><span class="t">${Math.round(blockSecs(b) / 60)} min</span>
-        <span class="d">${esc(blockSummary(b))}</span>
+        <li class="blk">${nameBtn(b.machine, 'm')}<span class="t">${Math.round(blockSecs(b) / 60)} min</span>
+        ${movesFor(b).length ? `<span class="chips">${movesFor(b).map((n) => nameBtn(n, 'mv')).join('')}</span>` : `<span class="d">${esc(blockSummary(b))}</span>`}
         <span class="watch">${WATCH}Watch: ${esc(b.watch)}</span></li>`).join('')}
       </ol>
       <div class="actions">
@@ -128,6 +134,12 @@
           <span class="s">${esc(w.blocks.map((b) => b.machine).join(' → '))}${available(w) ? '' : ' · needs equipment you switched off'}</span>
         </button>`).join('')}</div>`;
     }).join('');
+  }
+  function renderGuideList() {
+    const groups = {};
+    Object.entries(GUIDE).forEach(([k, g]) => { const grp = g.kind.replace(/ \(.*\)/, ''); (groups[grp] = groups[grp] || []).push([k, g]); });
+    $('#guidelist').innerHTML = Object.entries(groups).map(([grp, list]) => `<div class="group"><h2>${esc(grp)}<span>${list.length}</span></h2>${list.map(([k, g]) => `
+      <button class="card" data-guide="${k}"><span class="n">${esc(g.t)}</span><span class="t">${g.v ? PLAY : ''}</span><span class="s">${esc(g.works)}</span></button>`).join('')}</div>`).join('');
   }
   $('#library').addEventListener('click', (e) => {
     const b = e.target.closest('[data-w]'); if (!b) return;
@@ -192,12 +204,53 @@
     renderHistory();
   });
 
+  // ---------- guide sheet ----------
+  const list = (title, items, ordered) => items && items.length
+    ? `<h3>${title}</h3><${ordered ? 'ol' : 'ul'}>${items.map((x) => `<li>${esc(x)}</li>`).join('')}</${ordered ? 'ol' : 'ul'}>` : '';
+  function openSheet(kind, title, body) {
+    $('#sh-kind').textContent = kind; $('#sh-title').textContent = title; $('#sh-body').innerHTML = body;
+    $('#sheet').hidden = false; $('#sh-body').scrollTop = 0;
+  }
+  function closeSheet() { $('#sh-body').innerHTML = ''; $('#sheet').hidden = true; }
+  function openGuide(key) {
+    const g = GUIDE[key]; if (!g) return;
+    let video = '<div class="novideo">No video for this one — the steps below cover it.</div>';
+    if (g.v) {
+      const [id, st, en, src] = g.v;
+      const q = `start=${st}${en ? `&end=${en}` : ''}&autoplay=1&mute=1&playsinline=1&rel=0&modestbranding=1`;
+      video = `<div class="vid"><iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?${q}" title="${esc(g.t)} demo"
+        allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
+        <p class="credit">Video: ${esc(src)} · starts muted at the right spot, tap for sound · <a href="https://www.youtube.com/watch?v=${encodeURIComponent(id)}&t=${st}s" target="_blank" rel="noopener">Open in YouTube</a></p>`;
+    }
+    openSheet(g.kind, g.t, `${video}
+      <div class="facts"><div><b>Where</b>${esc(g.where)}</div><div><b>Works</b>${esc(g.works)}</div></div>
+      ${list('Set up', g.setup, true)}${list('How to do it', g.steps, true)}${list('Form tips', g.cues)}${list('Avoid', g.avoid)}`);
+  }
+  function openHelp() {
+    openSheet('Help', 'How Morning Rotation works', `
+      <ol class="howlist">
+        <li><b>Today</b> suggests a workout. Over a week it rotates cardio + strength, strength, intervals, strength and endurance, so you get two strength days without planning it. Tap a focus chip or <b>Another</b> to change it.</li>
+        <li><b>Tap any machine or exercise name</b> (the ones with a play icon) for a demo video, setup and form tips. It works mid-workout too.</li>
+        <li><b>Start on your Apple Watch</b> with the workout type shown (Indoor Walk, Rower, Traditional Strength Training…). When the app says switch, swipe right on the watch, tap <b>New</b>, pick the next type.</li>
+        <li><b>Start workout</b> runs a timer for each machine and beeps at every change. Strength blocks are a checklist: tap a set number when you finish it and a rest timer starts. Type the weight you used and it’s remembered next time.</li>
+        <li><b>Log it</b> at the end to track your week. Everything stays on this phone.</li>
+      </ol>
+      <h3>Words you’ll see</h3>
+      <dl class="gloss">${GLOSSARY.map(([t, d]) => `<dt>${esc(t)}</dt><dd>${esc(d)}</dd>`).join('')}</dl>`);
+  }
+  document.addEventListener('click', (e) => {
+    const g = e.target.closest('[data-guide]'); if (g) { e.preventDefault(); openGuide(g.dataset.guide); return; }
+    if (e.target.closest('[data-close]')) closeSheet();
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#sheet').hidden) closeSheet(); });
+  $('#help').addEventListener('click', openHelp);
+
   // ---------- tabs ----------
   function show(view) {
     document.querySelectorAll('.view').forEach((v) => { v.hidden = v.id !== 'view-' + view; });
     document.querySelectorAll('#tabs button').forEach((b) => b.toggleAttribute('aria-current', b.dataset.view === view));
     if (view === 'today') renderToday();
-    if (view === 'library') renderLibrary();
+    if (view === 'library') { renderLibrary(); renderGuideList(); }
     if (view === 'history') renderHistory();
     if (view === 'settings') renderSettings();
     if (location.hash.slice(1) !== view) history_replace(view);
@@ -301,9 +354,11 @@
       const s = b.segments[P.si], nx = b.segments[P.si + 1], nb = w.blocks[P.bi + 1];
       const next = nx ? `Next: <b>${esc(nx[1])}</b> · ${fmt(nx[0])}` : nb ? `Then: <b>${esc(nb.machine)}</b>` : 'Last one';
       $('#p-body').innerHTML = `
-        <div class="machine">${esc(b.machine)}${b.segments.length > 1 ? ` · ${P.si + 1}/${b.segments.length}` : ''}</div>
+        <div class="machinerow"><div class="machine">${esc(b.machine)}${b.segments.length > 1 ? ` · ${P.si + 1}/${b.segments.length}` : ''}</div>
+          ${guideKey(b.machine) ? `<button class="howto" data-guide="${guideKey(b.machine)}">${PLAY}How to use</button>` : ''}</div>
         ${P.si === 0 ? watchCall(b, prev) : ''}
         <div class="seglabel">${esc(s[1])}</div>
+        ${guideKey(s[1]) ? `<button class="howto inline" data-guide="${guideKey(s[1])}">${PLAY}Show me how</button>` : ''}
         <p class="segcue">${esc(s[2])}</p>
         <div class="clock" id="clock"></div>
         <div class="segbar"><i id="segbar"></i></div>
@@ -336,7 +391,7 @@
         <ul class="exlist">${b.items.map((it, ii) => {
           const sets = Array.from({ length: it.s }, (_, si) => P.done[`${P.bi}:${ii}:${si}`]);
           return `<li class="ex ${sets.every(Boolean) ? 'complete' : ''}">
-            <div class="top2"><span class="n">${esc(it.n)}</span><span class="r">${it.s} × ${esc(it.r)}</span></div>
+            <div class="top2">${guideKey(it.n) ? `<button class="n gl" data-guide="${guideKey(it.n)}">${esc(it.n)}${PLAY}</button>` : `<span class="n">${esc(it.n)}</span>`}<span class="r">${it.s} × ${esc(it.r)}</span></div>
             ${it.note ? `<div class="note">${esc(it.note)}</div>` : ''}
             <div class="row">${sets.map((d, si) => `<button class="setb" data-set="${ii}:${si}" aria-pressed="${!!d}" aria-label="Set ${si + 1}">${si + 1}</button>`).join('')}
               ${/plank|dead bug|push-up|carry|back extension/i.test(it.n) ? '' : `<label class="wt"><input inputmode="decimal" placeholder="Weight" data-wt="${esc(it.n)}" value="${esc(weights[it.n] || '')}" aria-label="Weight for ${esc(it.n)}"></label>`}

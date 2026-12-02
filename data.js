@@ -236,7 +236,7 @@ const WORKOUTS = [
       { type: 'sets', machine: 'Dumbbells + machines', eq: 'dumbbells', watch: 'Traditional Strength Training', rest: 75, items: [
         { n: 'A1 · Dumbbell bench press', s: 3, r: 10 },
         { n: 'A2 · Seated row', s: 3, r: 12, note: 'Rest after A2' },
-        { n: 'B1 · Dumbbell shoulder press', s: 3, r: 10 },
+        { n: 'B1 · Shoulder press (machine)', s: 3, r: 10 },
         { n: 'B2 · Lat pulldown', s: 3, r: 10, note: 'Rest after B2' },
         { n: 'C1 · Cable triceps pushdown', s: 2, r: 12 },
         { n: 'C2 · Dumbbell curl', s: 2, r: 12 },

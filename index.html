@@ -25,6 +25,7 @@
       <div class="name">Morning Rotation</div>
       <div class="date" id="today-date"></div>
     </div>
+    <button class="helpbtn" id="help" aria-label="Help and glossary">?</button>
   </div>
 </header>
 
@@ -38,6 +39,9 @@
     <article class="hero" id="hero"></article>
 
     <aside class="tip">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 8.5l6 3.5-6 3.5z" fill="currentColor"/></svg>
+      <p><b>New to a move?</b> Tap any exercise or machine name for a video demo and step-by-step help.</p></aside>
+    <aside class="tip">
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="12" height="14" rx="3.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 5 L9.6 2 h4.8 L15 5 M9 19 l.6 3 h4.8 l.6-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
       <p><b>Apple Watch:</b> start the first workout type shown before you step on. When you change machines, swipe right on the watch and tap <b>New</b> to switch types without ending the session.</p>
     </aside>
@@ -47,6 +51,9 @@
     <h1>All workouts</h1>
     <p class="muted">Tap one to make it today’s workout.</p>
     <div id="library"></div>
+    <h1 class="gtitle">How-to guide</h1>
+    <p class="muted">Every machine and move in the app, with a demo video and form tips.</p>
+    <div id="guidelist"></div>
   </section>
 
   <section id="view-history" class="view" hidden>
@@ -102,7 +109,17 @@
   <div class="p-body" id="p-body"></div>
 </div>
 
+<div class="sheet" id="sheet" hidden>
+  <div class="scrim" data-close></div>
+  <div class="sheet-card" role="dialog" aria-modal="true" aria-labelledby="sh-title">
+    <div class="sh-head"><div><div class="sh-kind" id="sh-kind"></div><h2 id="sh-title"></h2></div>
+      <button class="icon" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg></button></div>
+    <div class="sh-body" id="sh-body"></div>
+  </div>
+</div>
+
 <script src="data.js"></script>
+<script src="guide.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

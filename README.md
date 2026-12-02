@@ -9,11 +9,15 @@ A phone web app that suggests a varied morning workout 4–5 days a week, built 
 - **Player:** big countdown for each machine segment (incline, speed, rower level, stroke rate), with beeps between segments; set checklists with a rest timer and remembered weights for strength blocks. Keeps the screen awake.
 - **Apple Watch cues:** each block names the Watch workout type to start (Indoor Walk, Rower, Traditional Strength Training…), and tells you when to switch.
 - **History:** weekly count against your 4- or 5-day goal, 8-week chart, log with how each session felt.
+- **How-to guide:** tap any machine or exercise name (play icon) for a demo video that opens muted at the right spot, plus setup steps, form tips and mistakes to avoid. The full guide is under Workouts; the **?** button explains the app and terms like effort x/10, strokes/min and supersets.
 - **Settings:** turn off any equipment your club doesn't have.
 
 Data stays in the phone's browser (localStorage). Works offline once loaded.
 
 ## Editing workouts
-All workouts live in `data.js`. Timed blocks are lists of `[seconds, label, cue]`; strength blocks list exercises with sets and reps.
+All workouts live in `data.js`; how-to content and video links live in `guide.js`. Timed blocks are lists of `[seconds, label, cue]`; strength blocks list exercises with sets and reps.
 
 Personal project — not affiliated with Planet Fitness or Matrix Fitness.
+
+## Video credits
+Demo videos are embedded from YouTube: Planet Fitness (official), KevTheTrainer (filmed at Planet Fitness), Matrix Fitness, MedBridge, Children's Hospital Colorado, and other trainers credited in each guide card.
