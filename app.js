@@ -5,7 +5,7 @@
     set(k, v) { try { localStorage.setItem('mr.' + k, JSON.stringify(v)); } catch {} },
   };
   let history = store.get('history', []);
-  let settings = Object.assign({ goal: 4, off: [] }, store.get('settings', {}));
+  let settings = Object.assign({ goal: 4, off: [], beeps: true }, store.get('settings', {}));
   let weights = store.get('weights', {});
   let pick = store.get('pick', null); // { date, wid }
 
@@ -186,6 +186,9 @@
   // ---------- settings ----------
   function renderSettings() {
     document.querySelectorAll('#goal button').forEach((b) => b.setAttribute('aria-pressed', String(+b.dataset.goal === settings.goal)));
+    $('#sound').innerHTML = `<label class="toggle"><span>Beep at changes<small>${canMix() || !isIOS ? 'Quiet beeps that mix with your podcast or music, never pause it.' : 'This phone can’t mix sounds with your podcast, so beeps stay off. The screen flashes at each change instead.'}</small></span>
+      <input type="checkbox" id="beeps" ${settings.beeps ? 'checked' : ''} ${canMix() || !isIOS ? '' : 'disabled'}></label>`;
+    $('#beeps').onchange = (e) => { settings.beeps = e.target.checked; store.set('settings', settings); };
     $('#equip').innerHTML = EQUIPMENT.map(([k, v]) => `
       <label class="toggle"><span>${v}</span><input type="checkbox" data-eq="${k}" ${settings.off.includes(k) ? '' : 'checked'}></label>`).join('');
   }
@@ -217,10 +220,12 @@
     let video = '<div class="novideo">No video for this one — the steps below cover it.</div>';
     if (g.v) {
       const [id, st, en, src] = g.v;
-      const q = `start=${st}${en ? `&end=${en}` : ''}&autoplay=1&mute=1&playsinline=1&rel=0&modestbranding=1`;
-      video = `<div class="vid"><iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?${q}" title="${esc(g.t)} demo"
-        allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
-        <p class="credit">Video: ${esc(src)} · starts muted at the right spot, tap for sound · <a href="https://www.youtube.com/watch?v=${encodeURIComponent(id)}&t=${st}s" target="_blank" rel="noopener">Open in YouTube</a></p>`;
+      const q = `start=${st}${en ? `&end=${en}` : ''}&autoplay=1&mute=1&controls=0&disablekb=1&fs=0&playsinline=1&rel=0&modestbranding=1&iv_load_policy=3`;
+      const url = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?${q}`;
+      video = `<div class="vid"><iframe id="vid" src="${url}" data-src="${url}" title="${esc(g.t)} demo" tabindex="-1"
+        allow="autoplay; encrypted-media" referrerpolicy="strict-origin-when-cross-origin"></iframe><i class="vshield" aria-hidden="true"></i></div>
+        <div class="vbar"><button class="btn ghost small" id="replay">Replay</button>
+        <span class="credit">Silent demo · your audio keeps playing · Video: ${esc(src)} · <a href="https://www.youtube.com/watch?v=${encodeURIComponent(id)}&t=${st}s" target="_blank" rel="noopener">Watch with sound on YouTube</a></span></div>`;
     }
     openSheet(g.kind, g.t, `${video}
       <div class="facts"><div><b>Where</b>${esc(g.where)}</div><div><b>Works</b>${esc(g.works)}</div></div>
@@ -239,6 +244,7 @@
       <dl class="gloss">${GLOSSARY.map(([t, d]) => `<dt>${esc(t)}</dt><dd>${esc(d)}</dd>`).join('')}</dl>`);
   }
   document.addEventListener('click', (e) => {
+    if (e.target.closest('#replay')) { const f = $('#vid'); if (f) f.src = f.dataset.src + '&r=' + Date.now(); return; }
     const g = e.target.closest('[data-guide]'); if (g) { e.preventDefault(); openGuide(g.dataset.guide); return; }
     if (e.target.closest('[data-close]')) closeSheet();
   });
@@ -261,7 +267,21 @@
 
   // ---------- sound + wake lock ----------
   let audio = null, wake = null;
+  // 'ambient' lets beeps mix quietly with a podcast or music instead of pausing it (Safari 16.4+).
+  const canMix = () => { try { return 'audioSession' in navigator; } catch { return false; } };
+  const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const beepsAllowed = () => settings.beeps && (canMix() || !isIOS);
+  function startAudio() {
+    if (!beepsAllowed() || audio) return;
+    try { if (canMix()) navigator.audioSession.type = 'ambient'; } catch {}
+    try { audio = new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch { audio = null; }
+  }
+  function flash() {
+    const el = $('#player'); if (!el) return;
+    el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
+  }
   function beep(freq = 880, dur = 0.15, n = 1) {
+    if (n > 1) flash();
     if (!audio) return;
     for (let i = 0; i < n; i++) {
       const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + i * (dur + 0.08);
@@ -278,7 +298,7 @@
   let P = null, timer = null;
 
   function startPlayer(w) {
-    try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch {}
+    startAudio();
     lockScreen();
     P = { w, bi: 0, si: 0, running: false, endsAt: 0, remain: 0, started: Date.now(), done: {}, rest: null, feel: null, finished: false };
     $('#player').hidden = false;
@@ -440,6 +460,7 @@
   function closePlayer() {
     clearInterval(timer); P = null;
     try { wake && wake.release(); } catch {} wake = null;
+    try { audio && audio.close(); } catch {} audio = null;
     $('#player').hidden = true; document.body.style.overflow = '';
     pick = null; store.set('pick', null); focus = null; swap = 0;
     show('today');
